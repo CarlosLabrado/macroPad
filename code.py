@@ -41,6 +41,7 @@ MACRO_FOLDER = "/macros"
 INITIAL_LED_BRIGHTNESS = 0.1
 INITIAL_SCREEN_BRIGHTNESS = 0.0  # OLED brightness (0.0 = dim, 1.0 = bright)
 SLEEP_TIME = 60 * 60  # 1 hour in seconds
+TITLE_SWAP_INTERVAL = 60 * 60  # Move title bar top<->bottom this often (burn-in)
 NEOKEY_ADDR = 0x30
 NEOKEY_RECONNECT_INTERVAL = 5.0
 NEOKEY_COLOR = 0x800080  # Purple
@@ -48,6 +49,12 @@ NEOKEY_COLOR = 0x800080  # Purple
 # fraction of the shared LED brightness setting.
 NEOKEY_BRIGHTNESS_SCALE = 0.1
 KEY_PRESS_COLOR = 0xFFFFFF  # MacroPad key color while held
+
+# Display layout
+TITLE_BAR_HEIGHT = 12
+KEY_ROW_HEIGHT = 12
+# How far the key grid moves up when the title bar is at the bottom
+KEY_GRID_SHIFT = 14
 CRASH_LOG_FILE = "/crash_log.txt"
 MAX_LOG_SIZE = 10000  # Bytes - rotate log if larger
 
@@ -620,6 +627,102 @@ def load_apps(macro_folder):
     return apps
 
 
+def key_label_position(key_index, width, height, title_at_bottom=False):
+    """Anchor point for a key label in the 3x4 grid.
+
+    Args:
+        key_index: Key number (0-11).
+        width: Display width in pixels.
+        height: Display height in pixels.
+        title_at_bottom: True if the title bar is at the bottom, which moves
+            the grid up to make room.
+
+    Returns:
+        (x, y) anchored position; labels are anchored at their bottom edge.
+    """
+    column = key_index % 3
+    row = key_index // 3
+    bottom = height - 1 - (3 - row) * KEY_ROW_HEIGHT
+    if title_at_bottom:
+        bottom -= KEY_GRID_SHIFT
+    return ((width - 1) * column / 2, bottom)
+
+
+def title_bar_y(height, title_at_bottom=False):
+    """Top edge of the title bar background."""
+    return height - TITLE_BAR_HEIGHT if title_at_bottom else 0
+
+
+def title_label_y(height, title_at_bottom=False):
+    """Anchored y of the title text, keeping it centered in its bar."""
+    return title_bar_y(height, title_at_bottom) - 2
+
+
+def apply_title_position(group, width, height, title_at_bottom):
+    """Move the title bar to the top or bottom and the key grid to match.
+
+    Positions are set absolutely (not nudged) because a label snaps back to
+    its anchored_position whenever its text changes.
+
+    Args:
+        group: DisplayIO group from setup_display().
+        width: Display width in pixels.
+        height: Display height in pixels.
+        title_at_bottom: True to put the title bar at the bottom.
+    """
+    for key_index in range(12):
+        group[key_index].anchored_position = key_label_position(
+            key_index, width, height, title_at_bottom
+        )
+
+    group[12].y = title_bar_y(height, title_at_bottom)
+
+    # Keep the scrolling title's horizontal position; only move it vertically
+    title = group[13]
+    scroll_x = title.x
+    title.anchored_position = (width // 2, title_label_y(height, title_at_bottom))
+    title.x = scroll_x
+
+
+class TitleBarSwapper:
+    """Alternates the title bar between top and bottom to prevent burn-in.
+
+    Attributes:
+        interval: Seconds between swaps.
+        at_bottom: Whether the title bar is currently at the bottom.
+    """
+
+    def __init__(self, interval, now):
+        """Initialize with the title bar at the top.
+
+        Args:
+            interval: Seconds between swaps.
+            now: Current time, used as the start of the first interval.
+        """
+        self.interval = interval
+        self.at_bottom = False
+        self._last_swap = now
+
+    def update(self, now, group, width, height):
+        """Swap the title bar if the interval has passed.
+
+        Args:
+            now: Current time in seconds.
+            group: DisplayIO group from setup_display().
+            width: Display width in pixels.
+            height: Display height in pixels.
+
+        Returns:
+            True if the layout changed (the display needs a refresh).
+        """
+        if now - self._last_swap < self.interval:
+            return False
+        self._last_swap = now
+        self.at_bottom = not self.at_bottom
+        apply_title_position(group, width, height, self.at_bottom)
+        return True
+
+
 def setup_display(macropad):
     """Create and configure the display layout.
 
@@ -630,26 +733,23 @@ def setup_display(macropad):
         DisplayIO group with all labels configured.
     """
     group = displayio.Group()
+    width = macropad.display.width
+    height = macropad.display.height
 
     # Create labels for 12 keys (3x4 grid)
     for key_index in range(12):
-        x = key_index % 3
-        y = key_index // 3
         group.append(
             label.Label(
                 terminalio.FONT,
                 text="",
                 color=0xFFFFFF,
-                anchored_position=(
-                    (macropad.display.width - 1) * x / 2,
-                    macropad.display.height - 1 - (3 - y) * 12,
-                ),
-                anchor_point=(x / 2, 1.0),
+                anchored_position=key_label_position(key_index, width, height),
+                anchor_point=((key_index % 3) / 2, 1.0),
             )
         )
 
     # App name background
-    group.append(Rect(0, 0, macropad.display.width, 12, fill=0xFFFFFF))
+    group.append(Rect(0, title_bar_y(height), width, TITLE_BAR_HEIGHT, fill=0xFFFFFF))
 
     # App name label
     group.append(
@@ -657,7 +757,7 @@ def setup_display(macropad):
             terminalio.FONT,
             text="",
             color=0x000000,
-            anchored_position=(macropad.display.width // 2, -2),
+            anchored_position=(width // 2, title_label_y(height)),
             anchor_point=(0.5, -0.2),
         )
     )
@@ -938,6 +1038,7 @@ def main():
 
     activity_time = time.time()
     last_animation_time = activity_time
+    title_swapper = TitleBarSwapper(TITLE_SWAP_INTERVAL, activity_time)
 
     print("Starting main loop...")
 
@@ -966,6 +1067,19 @@ def main():
             last_animation_time = animate_label(
                 group[13], last_animation_time, macropad
             )
+
+            # Move title bar top<->bottom periodically to prevent burn-in.
+            # While asleep the move still happens; wake_display() refreshes.
+            if (
+                title_swapper.update(
+                    time.time(),
+                    group,
+                    macropad.display.width,
+                    macropad.display.height,
+                )
+                and not display_manager.is_asleep
+            ):
+                macropad.display.refresh()
 
             # Manage sleep
             display_manager.manage_sleep(
