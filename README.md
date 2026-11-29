@@ -26,11 +26,36 @@ A production-ready CircuitPython macro keyboard system for Adafruit MacroPad wit
 2. Copy `code.py` and `icons.py` to the root of your CIRCUITPY drive
 3. Create a `/macros` folder on CIRCUITPY
 4. Add your macro files (see below)
+5. Copy `boot.py` last: after the next reset the drive becomes read-only on
+   your computer (see below)
+
+## Editing Files (Edit Mode)
+
+`boot.py` decides at power-up who may write to the CIRCUITPY drive. Only one
+side can, or the filesystem can get corrupted:
+
+| Boot | Computer | code.py | Crash log |
+|------|----------|---------|-----------|
+| Normal | read-only | can write | on |
+| **Encoder button held** while plugging in / resetting | can write | read-only | off |
+
+To change files: hold the encoder button, plug in (or press reset), release.
+Edit and save as usual, then unplug/replug or reset to go back to logging mode.
+
+Edit mode can also be requested for one boot from the serial REPL, without
+touching the button:
+
+```python
+import microcontroller; microcontroller.nvm[0] = 0x42; microcontroller.reset()
+```
+
+To go back to stock behavior permanently, delete `boot.py` while in edit mode.
 
 ## Directory Structure
 
 ```
 CIRCUITPY/
+├── boot.py                 # Logging mode vs edit mode (see Editing Files)
 ├── code.py                 # Main program (this file)
 ├── icons.py                # 9x9 key icons (optional; no icons without it)
 ├── macros/                 # Macro definitions folder
@@ -262,19 +287,19 @@ App                     - Represents one macro application
 
 ### System crashes or random resets
 
-The system automatically logs all crashes to `/crash_log.txt` on the CIRCUITPY drive.
+In logging mode (the normal boot, see [Editing Files](#editing-files-edit-mode))
+the system logs crashes and boot events to `/crash_log.txt` on the CIRCUITPY drive.
 
 **To diagnose crashes:**
-1. Connect MacroPad to your computer
-2. Open the CIRCUITPY drive
-3. Open `/crash_log.txt` in a text editor
-4. Look for entries with "CRASH DETECTED" or "POWER EVENT"
+1. Unplug and replug the MacroPad (your computer caches the read-only drive,
+   so new log lines only show up after it remounts)
+2. Open `/crash_log.txt` from the CIRCUITPY drive
+3. Look for entries with "CRASH DETECTED"
 
 **Log entries include:**
 - Full Python tracebacks with line numbers
-- Context of what was happening when crash occurred
-- USB disconnect/reconnect events
-- Heartbeat messages every 5 minutes (proves system was running)
+- Context of what was happening when the crash occurred
+- `[EVENT]` lines for each boot and NeoKey initialization
 
 **Common crash causes:**
 - **USB power loss** - Computer going to sleep or USB hub losing power
@@ -283,9 +308,7 @@ The system automatically logs all crashes to `/crash_log.txt` on the CIRCUITPY d
 
 **The log file automatically rotates** when it exceeds 10KB to prevent filling the drive.
 
-**After investigating**, you can safely delete `/crash_log.txt` - a new one will be created on next boot.
-
-**For detailed information about reading crash logs**, see [CRASH_LOG_GUIDE.md](CRASH_LOG_GUIDE.md).
+To delete the log, boot into edit mode; a new one is created on the next normal boot.
 
 ### Display won't turn on after Off Mode
 
