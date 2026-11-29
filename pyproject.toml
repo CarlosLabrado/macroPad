@@ -9,3 +9,12 @@ dependencies = [
     "circup>=2.2.3",
     "ruff>=0.14.0",
 ]
+
+[dependency-groups]
+dev = [
+    "adafruit-circuitpython-hid>=6.1.10",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

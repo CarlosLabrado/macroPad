@@ -301,6 +301,16 @@ Press any key or turn the encoder to wake from sleep.
 
 Typical usage: ~15-20KB RAM with 3-4 macro apps loaded.
 
+## Testing
+
+Unit tests run on your PC with the MacroPad hardware stubbed out:
+
+```
+uv run pytest
+```
+
+They cover sleep/wake, NeoKey handling, macro execution, and check every file in `/macros` is well formed (real `adafruit_hid` keycodes, valid special commands). Don't copy `tests/` to the CIRCUITPY drive.
+
 ## Contributing
 
 When modifying:
