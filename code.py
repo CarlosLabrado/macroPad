@@ -63,6 +63,11 @@ DEFAULT_NEOKEY_SEQUENCES = (
     [[ConsumerControlCode.VOLUME_DECREMENT]],
     [[ConsumerControlCode.PLAY_PAUSE]],
 )
+# What the title bar shows when each NeoKey is pressed ("neokey_legends")
+DEFAULT_NEOKEY_LEGENDS = ("Esc", "Vol+", "Vol-", "Play/Pause")
+
+# Seconds the title bar shows a pressed key's legend before the app name
+LEGEND_TIME = 2.0
 
 # Display layout
 TITLE_BAR_HEIGHT = 12
@@ -592,19 +597,76 @@ class DisplayManager:
         macropad.display.refresh()
 
 
+def icon_legend(icon_name):
+    """Readable name for an icon: "volume_up" -> "Volume Up"."""
+    return " ".join(word[:1].upper() + word[1:] for word in icon_name.split("_"))
+
+
+def macro_legend(macro):
+    """Title bar text for a macro: its legend, else label, else icon name.
+
+    Args:
+        macro: (color, label, sequence[, icon[, legend]]) tuple.
+
+    Returns:
+        Legend text, or "" for a key with nothing to show.
+    """
+    if len(macro) > 4 and macro[4]:
+        return macro[4]
+    if macro[1].strip():
+        return macro[1].strip()
+    if len(macro) > 3 and macro[3]:
+        return icon_legend(macro[3])
+    return ""
+
+
+class TitleText:
+    """Decides what the title bar says: a recent key's legend or the app name.
+
+    A legend shows for `duration` seconds after a press, then the title goes
+    back to the app name (with " [!]" while the NeoKey is disconnected).
+    """
+
+    def __init__(self, duration=LEGEND_TIME):
+        self.duration = duration
+        self._legend = ""
+        self._until = 0
+
+    def show_legend(self, legend, now):
+        """Show a legend for `duration` seconds; empty legends are ignored."""
+        if legend:
+            self._legend = legend
+            self._until = now + self.duration
+
+    def clear(self):
+        """Drop any legend (e.g. after switching apps)."""
+        self._legend = ""
+
+    def text(self, app_name, neokey_ok, now):
+        """The text the title bar should show right now."""
+        if self._legend and now < self._until:
+            return self._legend
+        self._legend = ""
+        return app_name if neokey_ok else app_name + " [!]"
+
+
 class App:
     """Represents a macro application with key bindings.
 
     Attributes:
         name: Application name displayed on screen.
         macros: List of macro definitions for each key. Each is
-            (color, label, sequence) with an optional 4th item: an icon
-            name from icons.py.
+            (color, label, sequence) with optional 4th and 5th items: an
+            icon name from icons.py, and a legend for the title bar.
         icons: Sprite sheet tile for each of the 12 keys (0 = no icon).
+        legends: Title bar text shown when each key (0-11, 12 = encoder
+            button) is pressed; "" shows nothing.
         neokeys: Macro sequence for each of the 4 NeoKey buttons while this
             app is active (defaults unless the file sets "neokeys").
         neokey_colors: LED color for each NeoKey button while this app is
             active (NEOKEY_COLOR unless the file sets "neokey_colors").
+        neokey_legends: Title bar text for each NeoKey button
+            (DEFAULT_NEOKEY_LEGENDS unless the file sets "neokey_legends").
     """
 
     def __init__(self, appdata):
@@ -612,12 +674,20 @@ class App:
 
         Args:
             appdata: Dictionary with 'name' and 'macros' keys, and optionally
-                'neokeys' (up to 4 sequences) and 'neokey_colors' (up to 4
-                colors), left to right; None keeps the default.
+                'neokeys' (up to 4 sequences), 'neokey_colors' (up to 4
+                colors) and 'neokey_legends' (up to 4 strings), left to
+                right; None keeps the default.
         """
         self.name = appdata["name"]
         self.macros = appdata["macros"]
         self.icons = [0] * 12
+        self.legends = [macro_legend(macro) for macro in self.macros[:13]]
+        self.legends += [""] * (13 - len(self.legends))
+
+        self.neokey_legends = list(DEFAULT_NEOKEY_LEGENDS)
+        for i, legend in enumerate(appdata.get("neokey_legends", [])[:4]):
+            if legend is not None:
+                self.neokey_legends[i] = legend
 
         self.neokeys = list(DEFAULT_NEOKEY_SEQUENCES)
         for i, sequence in enumerate(appdata.get("neokeys", [])[:4]):
@@ -1002,22 +1072,22 @@ def handle_neokey_buttons(
             DEFAULT_NEOKEY_SEQUENCES. Pages can override these (App.neokeys).
 
     Returns:
-        True if any NeoKey button was pressed this loop.
+        List of the buttons (0-3) pressed this loop; empty if none.
     """
     if sequences is None:
         sequences = DEFAULT_NEOKEY_SEQUENCES
-    any_pressed = False
+    pressed = []
     keys = neokey_manager.get_keys()
 
     for i in range(4):
         debouncers[i].update(keys[i])
 
         if debouncers[i].is_pressed():
-            any_pressed = True
+            pressed.append(i)
             if not wake_only:
                 tap_sequence(sequences[i], macropad)
 
-    return any_pressed
+    return pressed
 
 
 def execute_macro_sequence(
@@ -1228,6 +1298,16 @@ def main():
     activity_time = time.time()
     last_animation_time = activity_time
     title_swapper = TitleBarSwapper(TITLE_SWAP_INTERVAL, activity_time)
+    title_text = TitleText()
+
+    def update_title():
+        """Show the right title text now (legend or app name)."""
+        neokey_ok = neokey_manager is None or neokey_manager.is_connected
+        desired = title_text.text(apps[app_index].name, neokey_ok, time.monotonic())
+        if group[13].text != desired:
+            group[13].text = desired
+            if not display_manager.is_asleep:
+                macropad.display.refresh()
 
     app_index = 0
     apps[app_index].switch(
@@ -1243,16 +1323,24 @@ def main():
             # Handle NeoKey buttons
             try:
                 if neokey_manager:
-                    if handle_neokey_buttons(
+                    was_asleep = display_manager.is_asleep
+                    pressed_neokeys = handle_neokey_buttons(
                         neokey_debouncers,
                         neokey_manager,
                         macropad,
-                        wake_only=display_manager.is_asleep,
+                        wake_only=was_asleep,
                         sequences=apps[app_index].neokeys,
-                    ):
+                    )
+                    if pressed_neokeys:
                         activity_time = display_manager.wake_display(
                             macropad, neokey_manager
                         )
+                        if not was_asleep:
+                            title_text.show_legend(
+                                apps[app_index].neokey_legends[pressed_neokeys[-1]],
+                                time.monotonic(),
+                            )
+                            update_title()
             except Exception as e:
                 crash_logger.log_crash(e, "In handle_neokey_buttons()")
                 print(f"NeoKey button handling error: {e}")
@@ -1281,14 +1369,8 @@ def main():
                 activity_time, SLEEP_TIME, macropad, neokey_manager
             )
 
-            # Update NeoKey connection status in app name
-            if neokey_manager:
-                if not neokey_manager.is_connected:
-                    if "[!]" not in group[13].text:
-                        group[13].text = f"{apps[app_index].name} [!]"
-                else:
-                    if "[!]" in group[13].text:
-                        group[13].text = apps[app_index].name
+            # Title: recent key legend, else app name (+ [!] if NeoKey lost)
+            update_title()
 
             # Handle encoder rotation (only wakes if asleep)
             position = macropad.encoder
@@ -1301,6 +1383,7 @@ def main():
                 )
                 if new_index != app_index:
                     app_index = new_index
+                    title_text.clear()
                     apps[app_index].switch(
                         macropad, group, title_swapper.at_bottom, neokey_manager
                     )
@@ -1328,6 +1411,12 @@ def main():
 
             if not act or key_number >= len(apps[app_index].macros):
                 continue
+
+            if pressed:
+                title_text.show_legend(
+                    apps[app_index].legends[key_number], time.monotonic()
+                )
+                update_title()
 
             # Execute macro sequence
             try:

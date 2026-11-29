@@ -115,6 +115,26 @@ uv run python tools/preview.py
 This writes `preview/all.png`, one PNG per page, and `preview/icons.png`
 (every icon with its name).
 
+### Key Legends
+
+When you press a key, the title bar shows what it does for 2 seconds
+(`LEGEND_TIME` in `code.py`), then goes back to the app name. The legend is:
+
+1. the optional **5th item** of the macro, if given
+2. otherwise the key's label
+3. for icon-only keys, the icon name made readable (`"volume_up"` → "Volume Up")
+
+```python
+# Icon-only key with a descriptive legend
+(0x5865F2, "", [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.P], "mic", "Discord Mute"),
+# Legend without an icon
+(0x00FF00, "Norm", [{"test_string": "normal_mode"}], None, "Normal Mode"),
+```
+
+Legends up to 21 characters fit without scrolling. NeoKey buttons show
+"Esc", "Vol+", "Vol-" and "Play/Pause"; a page can override them with
+`"neokey_legends"`, like `"neokeys"`.
+
 ### Macro Sequence Format
 
 Each key's sequence is a list that can contain:
@@ -197,6 +217,8 @@ keeping the default. The WoW page turns Play into Discord mute:
 
 ```python
 "neokeys": [None, None, None, [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.P]],
+"neokey_colors": [None, None, None, 0x5865F2],         # LED color
+"neokey_legends": [None, None, None, "Discord Mute"],  # title bar legend
 ```
 
 NeoKey sequences use the same format as key macros, but fire as one quick

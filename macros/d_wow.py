@@ -24,7 +24,7 @@ app = {
         # 3rd row ----------
         (0xFF6000, "", [Keycode.LEFT_SHIFT, Keycode.F7], "circle"),
         (0xFFD000, "", [Keycode.LEFT_SHIFT, Keycode.F8], "star"),
-        (0x202020, "None", [Keycode.LEFT_SHIFT, Keycode.F9], "ring"),
+        (0x202020, "None", [Keycode.LEFT_SHIFT, Keycode.F9], "ring", "Clear Marker"),
         # 4th row ---------- media
         (0x680017, "", [[ConsumerControlCode.SCAN_PREVIOUS_TRACK]], "prev"),
         (0x73000B, "", [[ConsumerControlCode.PLAY_PAUSE]], "play_pause"),
@@ -34,4 +34,5 @@ app = {
     # None keeps the default; here Play becomes Discord mute, lit Discord blue.
     "neokeys": [None, None, None, DISCORD_MUTE],
     "neokey_colors": [None, None, None, DISCORD_BLUE],
+    "neokey_legends": [None, None, None, "Discord Mute"],
 }

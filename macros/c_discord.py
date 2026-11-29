@@ -22,17 +22,18 @@ app = {  # REQUIRED dict, must be named 'app'
     "macros": [  # List of button macros...
         # COLOR    LABEL    KEY SEQUENCE
         # 1st row ---------- Discord
-        (0x5865F2, "", [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.P], "mic"),
+        (0x5865F2, "", [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.P], "mic", "Discord Mute"),
         (
             0x5865F2,
             "",
             [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.SEMICOLON],
             "deafen",
+            "Discord Deafen",
         ),
-        (0x5865F2, "", [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.L], "record"),
+        (0x5865F2, "", [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.L], "record", "Discord Clip"),
         # 2nd row ----------
-        (0x5865F2, "Ovrly", [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.O], "overlay"),
-        (0x003366, "Snip", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.S], "snip"),
+        (0x5865F2, "Ovrly", [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.O], "overlay", "Discord Overlay"),
+        (0x003366, "Snip", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.S], "snip", "Screenshot"),
         (0x0066FF, "Audio", [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.V], "headphones"),
         # 3rd row ---------- Media
         (0x51002E, "", [[ConsumerControlCode.MUTE]], "mute"),

@@ -22,7 +22,7 @@ app = {  # REQUIRED dict, must be named 'app'
     "macros": [  # List of button macros...
         # COLOR    LABEL    KEY SEQUENCE
         # 1st row ----------
-        (0x00007F, "Snip", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.S], "snip"),
+        (0x00007F, "Snip", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.S], "snip", "Screenshot"),
         (
             0x0B0073,
             "WIN",

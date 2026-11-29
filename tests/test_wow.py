@@ -16,7 +16,7 @@ def wow():
 def test_markers_in_game_menu_order_on_shift_f_keys(wow):
     f_keys = [getattr(Keycode, f"F{n}") for n in range(1, 10)]
     for i, (marker, f_key) in enumerate(zip(MARKERS + ["ring"], f_keys)):
-        _, _, sequence, icon = wow["macros"][i]
+        _, _, sequence, icon = wow["macros"][i][:4]
         assert icon == marker, f"key {i}"
         assert sequence == [Keycode.LEFT_SHIFT, f_key], f"key {i} ({marker})"
 
@@ -34,6 +34,19 @@ def test_other_pages_keep_default_neokeys(mp):
     discord = load_macro_file(ROOT / "macros" / "c_discord.py").app
     assert mp.App(discord).neokeys == list(mp.DEFAULT_NEOKEY_SEQUENCES)
     assert mp.App(discord).neokey_colors == [mp.NEOKEY_COLOR] * 4
+
+
+def test_play_neokey_legend_is_discord_mute(mp, wow):
+    legends = mp.App(wow).neokey_legends
+    assert legends == list(mp.DEFAULT_NEOKEY_LEGENDS[:3]) + ["Discord Mute"]
+
+
+def test_marker_legends(mp, wow):
+    legends = mp.App(wow).legends
+    assert legends[:9] == [
+        "Skull", "Cross", "Square", "Moon", "Triangle",
+        "Diamond", "Circle", "Star", "Clear Marker",
+    ]
 
 
 def test_play_neokey_is_discord_blue(mp, wow):
