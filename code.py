@@ -43,6 +43,11 @@ INITIAL_SCREEN_BRIGHTNESS = 0.0  # OLED brightness (0.0 = dim, 1.0 = bright)
 SLEEP_TIME = 60 * 60  # 1 hour in seconds
 NEOKEY_ADDR = 0x30
 NEOKEY_RECONNECT_INTERVAL = 5.0
+NEOKEY_COLOR = 0x800080  # Purple
+# NeoKey LEDs are much brighter than the MacroPad's, so they run at this
+# fraction of the shared LED brightness setting.
+NEOKEY_BRIGHTNESS_SCALE = 0.1
+KEY_PRESS_COLOR = 0xFFFFFF  # MacroPad key color while held
 CRASH_LOG_FILE = "/crash_log.txt"
 MAX_LOG_SIZE = 10000  # Bytes - rotate log if larger
 
@@ -218,17 +223,20 @@ class NeoKeyManager:
         is_connected: Connection status.
     """
 
-    def __init__(self, i2c_bus, addr=NEOKEY_ADDR, brightness=0.01):
+    def __init__(self, i2c_bus, addr=NEOKEY_ADDR, brightness=0.1, color=NEOKEY_COLOR):
         """Initialize NeoKey manager.
 
         Args:
             i2c_bus: I2C bus instance from board.I2C().
             addr: I2C address. Default is 0x30.
-            brightness: Initial brightness. Default is 0.01.
+            brightness: Shared LED brightness (0.0-1.0), scaled down by
+                NEOKEY_BRIGHTNESS_SCALE before being applied.
+            color: Color for all 4 key LEDs.
         """
         self.i2c_bus = i2c_bus
         self.addr = addr
         self.brightness = brightness
+        self.color = color
         self.device = None
         self.is_connected = False
         self._last_reconnect = 0
@@ -244,8 +252,14 @@ class NeoKeyManager:
         """
         try:
             self.device = NeoKey1x4(
-                self.i2c_bus, addr=self.addr, brightness=self.brightness
+                self.i2c_bus,
+                addr=self.addr,
+                brightness=self.brightness * NEOKEY_BRIGHTNESS_SCALE,
             )
+            # Write LEDs only when something changes, not every loop
+            self.device.pixels.auto_write = False
+            self.device.pixels.fill(self.color)
+            self.device.pixels.show()
             self.is_connected = True
             self._failed_reads = 0
             print(f"NeoKey connected at {hex(self.addr)}")
@@ -285,31 +299,18 @@ class NeoKeyManager:
                 self.is_connected = False
             return [False, False, False, False]
 
-    def set_pixel(self, index, color):
-        """Safely set a pixel color.
-
-        Args:
-            index: Pixel index (0-3).
-            color: RGB color as integer (0xRRGGBB).
-        """
-        if not self.is_connected or not self.device:
-            return
-
-        try:
-            self.device.pixels[index] = color
-        except (OSError, RuntimeError, ValueError):
-            pass  # Silently fail for LED operations
-
     def set_brightness(self, brightness):
         """Safely set brightness.
 
         Args:
-            brightness: Brightness level (0.0-1.0).
+            brightness: Shared LED brightness (0.0-1.0), scaled down by
+                NEOKEY_BRIGHTNESS_SCALE before being applied.
         """
         self.brightness = brightness
         if self.is_connected and self.device:
             try:
-                self.device.pixels.brightness = brightness
+                self.device.pixels.brightness = brightness * NEOKEY_BRIGHTNESS_SCALE
+                self.device.pixels.show()
             except (OSError, RuntimeError, ValueError):
                 pass
 
@@ -686,14 +687,20 @@ def animate_label(label_obj, last_move_time, macropad, speed=5):
     return last_move_time
 
 
-def handle_neokey_buttons(debouncers, neokey_manager, macropad):
+def handle_neokey_buttons(debouncers, neokey_manager, macropad, wake_only=False):
     """Process NeoKey button presses.
 
     Args:
         debouncers: List of Debouncer instances.
         neokey_manager: NeoKeyManager instance.
         macropad: MacroPad instance.
+        wake_only: If True, detect presses but don't send anything (the
+            press is only waking the display).
+
+    Returns:
+        True if any NeoKey button was pressed this loop.
     """
+    any_pressed = False
     keys = neokey_manager.get_keys()
 
     # Key mappings: ESC, Vol+, Vol-, Play/Pause
@@ -704,18 +711,21 @@ def handle_neokey_buttons(debouncers, neokey_manager, macropad):
         ConsumerControlCode.PLAY_PAUSE,
     ]
 
-    color_pressed = 0x800080  # Purple
-
     for i in range(4):
         debouncers[i].update(keys[i])
-        neokey_manager.set_pixel(i, color_pressed)
 
         if debouncers[i].is_pressed():
+            any_pressed = True
+            if wake_only:
+                continue
             if i == 0:  # Keycode (ESC)
+                # Release only ESC so held MacroPad keys stay held
                 macropad.keyboard.press(key_mapping[i])
-                macropad.keyboard.release_all()
+                macropad.keyboard.release(key_mapping[i])
             else:  # Consumer control codes
                 macropad.consumer_control.send(key_mapping[i])
+
+    return any_pressed
 
 
 def execute_macro_sequence(
@@ -746,6 +756,10 @@ def execute_macro_sequence(
     start_time = time.time()
 
     if pressed:
+        if key_number < 12:
+            macropad.pixels[key_number] = KEY_PRESS_COLOR
+            macropad.pixels.show()
+
         for item in sequence:
             if isinstance(item, int):
                 if item >= 0:
@@ -820,158 +834,235 @@ def handle_special_macro(item, macropad, display_manager, neokey_manager=None):
         display_manager.set_off_mode(macropad, neokey_manager)
 
 
-# INITIALIZATION -----------------------
+class WakeGate:
+    """Decides which key events act and which only wake the display.
 
-# Initialize crash logger FIRST, before anything else
-crash_logger = CrashLogger()
-crash_logger.log_event("=== BOOT: System starting ===")
+    A press that arrives while the display is asleep only wakes it, and the
+    matching release of that key is ignored too, so no macro fires blind.
+    Key numbers 0-11 are MacroPad keys; 12 is the encoder button.
+    """
 
-print("Initializing MacroPad...")
-macropad = MacroPad()
-macropad.display.auto_refresh = False
-macropad.pixels.auto_write = False
-macropad.display.brightness = INITIAL_SCREEN_BRIGHTNESS
-macropad.pixels.brightness = INITIAL_LED_BRIGHTNESS
+    def __init__(self):
+        self._wake_only_keys = set()
 
-# Initialize NeoKey with resilience
-print("Initializing NeoKey...")
-try:
-    i2c_bus = board.I2C()
-    neokey_manager = NeoKeyManager(i2c_bus, brightness=INITIAL_LED_BRIGHTNESS * 0.1)
-    crash_logger.log_event("NeoKey initialized successfully")
-except Exception as e:
-    crash_logger.log_crash(e, "During NeoKey initialization")
-    # Continue without NeoKey
-    neokey_manager = None
-    print(f"NeoKey initialization failed, continuing without it: {e}")
+    def should_act(self, key_number, pressed, is_asleep):
+        """Record a key event and say whether it should run its macro.
 
-# Set up display
-group = setup_display(macropad)
-macropad.display.root_group = group
+        Args:
+            key_number: Index of the key (0-12).
+            pressed: True for press, False for release.
+            is_asleep: Whether the display was asleep before this event.
 
-# Load macro applications
-print("Loading macro applications...")
-apps = load_apps(MACRO_FOLDER)
+        Returns:
+            True if the event should run its macro.
+        """
+        if pressed:
+            if is_asleep:
+                self._wake_only_keys.add(key_number)
+                return False
+            return True
 
-if not apps:
-    group[13].text = "NO MACRO FILES"
-    macropad.display.refresh()
-    while True:
-        pass
+        if key_number in self._wake_only_keys:
+            self._wake_only_keys.discard(key_number)
+            return False
+        return True
 
-# Initialize state
-display_manager = DisplayManager(INITIAL_LED_BRIGHTNESS, INITIAL_SCREEN_BRIGHTNESS)
-neokey_debouncers = [Debouncer() for _ in range(4)]
 
-last_position = None
-last_encoder_switch = macropad.encoder_switch_debounced.pressed
-app_index = 0
-apps[app_index].switch(macropad, group)
+def encoder_app_index(app_index, delta, num_apps, is_asleep):
+    """Work out the app to show after the encoder turns.
 
-activity_time = time.time()
-last_animation_time = activity_time
+    Args:
+        app_index: Current app index.
+        delta: Encoder position change since last check.
+        num_apps: Number of loaded apps.
+        is_asleep: Whether the display is asleep (turning only wakes it).
 
-print("Starting main loop...")
+    Returns:
+        New app index.
+    """
+    if is_asleep:
+        return app_index
+    return (app_index + delta) % num_apps
 
-# MAIN LOOP ----------------------------
 
-try:
-    while True:
-        # Handle NeoKey buttons
-        try:
-            if neokey_manager:
-                handle_neokey_buttons(neokey_debouncers, neokey_manager, macropad)
-        except Exception as e:
-            crash_logger.log_crash(e, "In handle_neokey_buttons()")
-            print(f"NeoKey button handling error: {e}")
-            # Continue without NeoKey functionality
+def main():
+    """Initialize hardware and run the main loop forever."""
+    # INITIALIZATION -----------------------
 
-        # Animate app name
-        last_animation_time = animate_label(group[13], last_animation_time, macropad)
+    # Initialize crash logger FIRST, before anything else
+    crash_logger = CrashLogger()
+    crash_logger.log_event("=== BOOT: System starting ===")
 
-        # Manage sleep
-        display_manager.manage_sleep(
-            activity_time, SLEEP_TIME, macropad, neokey_manager
-        )
+    print("Initializing MacroPad...")
+    macropad = MacroPad()
+    macropad.display.auto_refresh = False
+    macropad.pixels.auto_write = False
+    macropad.display.brightness = INITIAL_SCREEN_BRIGHTNESS
+    macropad.pixels.brightness = INITIAL_LED_BRIGHTNESS
 
-        # Update NeoKey connection status in app name
-        if neokey_manager:
-            if not neokey_manager.is_connected:
-                if "[!]" not in group[13].text:
-                    group[13].text = f"{apps[app_index].name} [!]"
-            else:
-                if "[!]" in group[13].text:
-                    group[13].text = apps[app_index].name
-
-        # Handle encoder rotation
-        position = macropad.encoder
-        if position != last_position:
-            app_index = position % len(apps)
-            apps[app_index].switch(macropad, group)
-            last_position = position
-            activity_time = display_manager.wake_display(macropad, neokey_manager)
-
-        # Handle encoder button
-        macropad.encoder_switch_debounced.update()
-        encoder_switch = macropad.encoder_switch_debounced.pressed
-
-        if encoder_switch != last_encoder_switch:
-            activity_time = display_manager.wake_display(macropad, neokey_manager)
-            last_encoder_switch = encoder_switch
-
-            if len(apps[app_index].macros) < 13:
-                continue
-
-            key_number = 12
-            pressed = encoder_switch
-        else:
-            event = macropad.keys.events.get()
-            if not event or event.key_number >= len(apps[app_index].macros):
-                continue
-
-            key_number = event.key_number
-            pressed = event.pressed
-
-        # Execute macro sequence
-        try:
-            sequence = apps[app_index].macros[key_number][2]
-            activity_time = execute_macro_sequence(
-                sequence,
-                pressed,
-                key_number,
-                macropad,
-                display_manager,
-                apps,
-                app_index,
-                neokey_manager,
-            )
-        except Exception as e:
-            crash_logger.log_crash(
-                e,
-                f"In execute_macro_sequence(), key={key_number}, app={apps[app_index].name}",
-            )
-            print(f"Macro execution error: {e}")
-
-except KeyboardInterrupt:
-    crash_logger.log_event("=== SHUTDOWN: KeyboardInterrupt received ===")
-    print("\nShutdown requested")
-    raise
-
-except Exception as e:
-    # Catch any uncaught exception in main loop
-    crash_logger.log_crash(e, "UNCAUGHT EXCEPTION in main loop")
-    print(f"\n!!! FATAL ERROR !!!")
-    print(f"Exception: {type(e).__name__}: {e}")
-    print(f"Crash logged to {CRASH_LOG_FILE}")
-    print("Please check the log file for details")
-
-    # Try to show error on display
+    # Initialize NeoKey with resilience
+    print("Initializing NeoKey...")
     try:
-        group[13].text = "CRASHED - SEE LOG"
-        macropad.display.refresh()
-    except:
-        pass
+        i2c_bus = board.I2C()
+        neokey_manager = NeoKeyManager(i2c_bus, brightness=INITIAL_LED_BRIGHTNESS)
+        crash_logger.log_event("NeoKey initialized successfully")
+    except Exception as e:
+        crash_logger.log_crash(e, "During NeoKey initialization")
+        # Continue without NeoKey
+        neokey_manager = None
+        print(f"NeoKey initialization failed, continuing without it: {e}")
 
-    # Keep display showing error
-    while True:
-        time.sleep(1)
+    # Set up display
+    group = setup_display(macropad)
+    macropad.display.root_group = group
+
+    # Load macro applications
+    print("Loading macro applications...")
+    apps = load_apps(MACRO_FOLDER)
+
+    if not apps:
+        group[13].text = "NO MACRO FILES"
+        macropad.display.refresh()
+        while True:
+            pass
+
+    # Initialize state
+    display_manager = DisplayManager(INITIAL_LED_BRIGHTNESS, INITIAL_SCREEN_BRIGHTNESS)
+    neokey_debouncers = [Debouncer() for _ in range(4)]
+    wake_gate = WakeGate()
+
+    last_position = macropad.encoder
+    last_encoder_switch = macropad.encoder_switch_debounced.pressed
+    app_index = 0
+    apps[app_index].switch(macropad, group)
+
+    activity_time = time.time()
+    last_animation_time = activity_time
+
+    print("Starting main loop...")
+
+    # MAIN LOOP ----------------------------
+
+    try:
+        while True:
+            # Handle NeoKey buttons
+            try:
+                if neokey_manager:
+                    if handle_neokey_buttons(
+                        neokey_debouncers,
+                        neokey_manager,
+                        macropad,
+                        wake_only=display_manager.is_asleep,
+                    ):
+                        activity_time = display_manager.wake_display(
+                            macropad, neokey_manager
+                        )
+            except Exception as e:
+                crash_logger.log_crash(e, "In handle_neokey_buttons()")
+                print(f"NeoKey button handling error: {e}")
+                # Continue without NeoKey functionality
+
+            # Animate app name
+            last_animation_time = animate_label(
+                group[13], last_animation_time, macropad
+            )
+
+            # Manage sleep
+            display_manager.manage_sleep(
+                activity_time, SLEEP_TIME, macropad, neokey_manager
+            )
+
+            # Update NeoKey connection status in app name
+            if neokey_manager:
+                if not neokey_manager.is_connected:
+                    if "[!]" not in group[13].text:
+                        group[13].text = f"{apps[app_index].name} [!]"
+                else:
+                    if "[!]" in group[13].text:
+                        group[13].text = apps[app_index].name
+
+            # Handle encoder rotation (only wakes if asleep)
+            position = macropad.encoder
+            if position != last_position:
+                new_index = encoder_app_index(
+                    app_index,
+                    position - last_position,
+                    len(apps),
+                    display_manager.is_asleep,
+                )
+                if new_index != app_index:
+                    app_index = new_index
+                    apps[app_index].switch(macropad, group)
+                last_position = position
+                activity_time = display_manager.wake_display(macropad, neokey_manager)
+
+            # Handle encoder button
+            macropad.encoder_switch_debounced.update()
+            encoder_switch = macropad.encoder_switch_debounced.pressed
+
+            if encoder_switch != last_encoder_switch:
+                last_encoder_switch = encoder_switch
+                key_number = 12
+                pressed = encoder_switch
+            else:
+                event = macropad.keys.events.get()
+                if not event:
+                    continue
+                key_number = event.key_number
+                pressed = event.pressed
+
+            # Any press/release wakes the display, even on unmapped keys
+            act = wake_gate.should_act(key_number, pressed, display_manager.is_asleep)
+            activity_time = display_manager.wake_display(macropad, neokey_manager)
+
+            if not act or key_number >= len(apps[app_index].macros):
+                continue
+
+            # Execute macro sequence
+            try:
+                sequence = apps[app_index].macros[key_number][2]
+                activity_time = execute_macro_sequence(
+                    sequence,
+                    pressed,
+                    key_number,
+                    macropad,
+                    display_manager,
+                    apps,
+                    app_index,
+                    neokey_manager,
+                )
+            except Exception as e:
+                crash_logger.log_crash(
+                    e,
+                    f"In execute_macro_sequence(), key={key_number}, app={apps[app_index].name}",
+                )
+                print(f"Macro execution error: {e}")
+
+    except KeyboardInterrupt:
+        crash_logger.log_event("=== SHUTDOWN: KeyboardInterrupt received ===")
+        print("\nShutdown requested")
+        raise
+
+    except Exception as e:
+        # Catch any uncaught exception in main loop
+        crash_logger.log_crash(e, "UNCAUGHT EXCEPTION in main loop")
+        print(f"\n!!! FATAL ERROR !!!")
+        print(f"Exception: {type(e).__name__}: {e}")
+        print(f"Crash logged to {CRASH_LOG_FILE}")
+        print("Please check the log file for details")
+
+        # Try to show error on display
+        try:
+            group[13].text = "CRASHED - SEE LOG"
+            macropad.display.refresh()
+        except:
+            pass
+
+        # Keep display showing error
+        while True:
+            time.sleep(1)
+
+
+# code.py runs as __main__ on CircuitPython; tests import it without running.
+if __name__ == "__main__":
+    main()
