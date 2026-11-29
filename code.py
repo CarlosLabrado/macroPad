@@ -31,6 +31,11 @@ from adafruit_seesaw import neopixel
 from adafruit_seesaw.seesaw import Seesaw
 
 try:
+    import icons
+except ImportError:
+    icons = None  # icons.py not copied to CIRCUITPY; run without icons
+
+try:
     import typing
     from busio import I2C
 except ImportError:
@@ -50,11 +55,31 @@ NEOKEY_COLOR = 0x800080  # Purple
 NEOKEY_BRIGHTNESS_SCALE = 0.1
 KEY_PRESS_COLOR = 0xFFFFFF  # MacroPad key color while held
 
+# NeoKey 1x4 buttons, left to right. A page can override any of them with
+# "neokeys": [seq_or_None, ...] in its macro file.
+DEFAULT_NEOKEY_SEQUENCES = (
+    [Keycode.ESCAPE],
+    [[ConsumerControlCode.VOLUME_INCREMENT]],
+    [[ConsumerControlCode.VOLUME_DECREMENT]],
+    [[ConsumerControlCode.PLAY_PAUSE]],
+)
+
 # Display layout
 TITLE_BAR_HEIGHT = 12
 KEY_ROW_HEIGHT = 12
 # How far the key grid moves up when the title bar is at the bottom
 KEY_GRID_SHIFT = 14
+FONT_WIDTH = 6  # terminalio.FONT glyph advance
+ICON_SIZE = 9  # Icons are ICON_SIZE x ICON_SIZE pixels (see icons.py)
+ICON_GAP = 2  # Pixels between an icon and its text
+# Group layout: 0-11 key labels, 12 title bar, 13 title text, 14-25 key icons
+ICON_GROUP_START = 14
+
+# Icon name -> sprite sheet tile. Tile 0 is blank (no icon).
+ICON_INDEX = {}
+if icons:
+    for _number, _name in enumerate(icons.ICONS):
+        ICON_INDEX[_name] = _number + 1
 CRASH_LOG_FILE = "/crash_log.txt"
 MAX_LOG_SIZE = 10000  # Bytes - rotate log if larger
 
@@ -238,12 +263,12 @@ class NeoKeyManager:
             addr: I2C address. Default is 0x30.
             brightness: Shared LED brightness (0.0-1.0), scaled down by
                 NEOKEY_BRIGHTNESS_SCALE before being applied.
-            color: Color for all 4 key LEDs.
+            color: Starting color for all 4 key LEDs (see set_colors()).
         """
         self.i2c_bus = i2c_bus
         self.addr = addr
         self.brightness = brightness
-        self.color = color
+        self.colors = [color] * 4
         self.device = None
         self.is_connected = False
         self._last_reconnect = 0
@@ -265,7 +290,8 @@ class NeoKeyManager:
             )
             # Write LEDs only when something changes, not every loop
             self.device.pixels.auto_write = False
-            self.device.pixels.fill(self.color)
+            for i, color in enumerate(self.colors):
+                self.device.pixels[i] = color
             self.device.pixels.show()
             self.is_connected = True
             self._failed_reads = 0
@@ -305,6 +331,24 @@ class NeoKeyManager:
                 print(f"NeoKey read failed, marking disconnected: {e}")
                 self.is_connected = False
             return [False, False, False, False]
+
+    def set_colors(self, colors):
+        """Safely set each key's LED color; writes only if something changed.
+
+        Args:
+            colors: 4 colors, left to right (0xRRGGBB).
+        """
+        colors = list(colors)
+        if colors == self.colors:
+            return
+        self.colors = colors
+        if self.is_connected and self.device:
+            try:
+                for i, color in enumerate(colors):
+                    self.device.pixels[i] = color
+                self.device.pixels.show()
+            except (OSError, RuntimeError, ValueError):
+                pass
 
     def set_brightness(self, brightness):
         """Safely set brightness.
@@ -553,27 +597,60 @@ class App:
 
     Attributes:
         name: Application name displayed on screen.
-        macros: List of macro definitions for each key.
+        macros: List of macro definitions for each key. Each is
+            (color, label, sequence) with an optional 4th item: an icon
+            name from icons.py.
+        icons: Sprite sheet tile for each of the 12 keys (0 = no icon).
+        neokeys: Macro sequence for each of the 4 NeoKey buttons while this
+            app is active (defaults unless the file sets "neokeys").
+        neokey_colors: LED color for each NeoKey button while this app is
+            active (NEOKEY_COLOR unless the file sets "neokey_colors").
     """
 
     def __init__(self, appdata):
         """Initialize App from macro file data.
 
         Args:
-            appdata: Dictionary with 'name' and 'macros' keys.
+            appdata: Dictionary with 'name' and 'macros' keys, and optionally
+                'neokeys' (up to 4 sequences) and 'neokey_colors' (up to 4
+                colors), left to right; None keeps the default.
         """
         self.name = appdata["name"]
         self.macros = appdata["macros"]
+        self.icons = [0] * 12
 
-    def switch(self, macropad, group):
+        self.neokeys = list(DEFAULT_NEOKEY_SEQUENCES)
+        for i, sequence in enumerate(appdata.get("neokeys", [])[:4]):
+            if sequence is not None:
+                self.neokeys[i] = sequence
+
+        self.neokey_colors = [NEOKEY_COLOR] * 4
+        for i, color in enumerate(appdata.get("neokey_colors", [])[:4]):
+            if color is not None:
+                self.neokey_colors[i] = color
+
+        for i, macro in enumerate(self.macros[:12]):
+            if len(macro) > 3 and macro[3]:
+                tile = ICON_INDEX.get(macro[3])
+                if tile is None:
+                    print(f"Unknown icon '{macro[3]}' in {self.name}, key {i}")
+                else:
+                    self.icons[i] = tile
+
+    def switch(self, macropad, group, title_at_bottom=False, neokey_manager=None):
         """Switch to this application.
 
-        Updates display labels and LED colors for all keys.
+        Updates display labels, icons and LED colors for all keys.
 
         Args:
             macropad: MacroPad instance.
-            group: DisplayIO group for labels.
+            group: DisplayIO group from setup_display().
+            title_at_bottom: Where the title bar currently is.
+            neokey_manager: Optional NeoKeyManager, to set its key colors.
         """
+        if neokey_manager:
+            neokey_manager.set_colors(self.neokey_colors)
+
         group[13].text = self.name
 
         for i in range(12):
@@ -583,6 +660,11 @@ class App:
             else:
                 macropad.pixels[i] = 0
                 group[i].text = ""
+            group[ICON_GROUP_START + i][0] = self.icons[i]
+
+        apply_title_position(
+            group, macropad.display.width, macropad.display.height, title_at_bottom
+        )
 
         macropad.keyboard.release_all()
         macropad.consumer_control.release()
@@ -648,6 +730,68 @@ def key_label_position(key_index, width, height, title_at_bottom=False):
     return ((width - 1) * column / 2, bottom)
 
 
+def key_cell_layout(key_index, text, has_icon, width, height, title_at_bottom=False):
+    """Where a key's label (and icon, if any) go.
+
+    Without an icon, labels keep the classic layout: left, centered and
+    right-aligned columns. With an icon, the icon and text are laid out as
+    one block (icon, gap, text) aligned the same way, with the icon sitting
+    on the text baseline.
+
+    Args:
+        key_index: Key number (0-11).
+        text: The key's label text.
+        has_icon: Whether the key shows an icon.
+        width: Display width in pixels.
+        height: Display height in pixels.
+        title_at_bottom: Where the title bar is.
+
+    Returns:
+        (anchor_point, anchored_position, icon_xy) for the label; icon_xy is
+        the icon's top-left corner, or None without an icon.
+    """
+    column = key_index % 3
+    x, bottom = key_label_position(key_index, width, height, title_at_bottom)
+    if not has_icon:
+        return ((column / 2, 1.0), (x, bottom), None)
+
+    # Last glyph column is blank spacing, so it doesn't count toward width
+    text_width = FONT_WIDTH * len(text) - 1 if text else -ICON_GAP
+    block_width = ICON_SIZE + ICON_GAP + text_width
+    if column == 0:
+        left = 0
+    elif column == 1:
+        left = (width - block_width) // 2
+    else:
+        left = width - block_width
+
+    # Capitals occupy rows bottom-10..bottom-3 of a label anchored at bottom;
+    # the icon shares their baseline and stands one pixel taller.
+    icon_xy = (left, bottom - ICON_SIZE - 2)
+    return ((0, 1.0), (left + ICON_SIZE + ICON_GAP, bottom), icon_xy)
+
+
+def build_icon_sheet():
+    """Build the icon sprite sheet from icons.py.
+
+    Returns:
+        (bitmap, palette): one ICON_SIZE-square tile per icon, in
+        ICON_INDEX order, after a blank tile 0.
+    """
+    bitmap = displayio.Bitmap(ICON_SIZE * (len(ICON_INDEX) + 1), ICON_SIZE, 2)
+    for name, tile in ICON_INDEX.items():
+        for y, row in enumerate(icons.ICONS[name]):
+            for x, pixel in enumerate(row):
+                if pixel == "#":
+                    bitmap[tile * ICON_SIZE + x, y] = 1
+
+    palette = displayio.Palette(2)
+    palette[0] = 0x000000
+    palette[1] = 0xFFFFFF
+    palette.make_transparent(0)
+    return bitmap, palette
+
+
 def title_bar_y(height, title_at_bottom=False):
     """Top edge of the title bar background."""
     return height - TITLE_BAR_HEIGHT if title_at_bottom else 0
@@ -659,10 +803,11 @@ def title_label_y(height, title_at_bottom=False):
 
 
 def apply_title_position(group, width, height, title_at_bottom):
-    """Move the title bar to the top or bottom and the key grid to match.
+    """Lay out the title bar (top or bottom) and every key's label and icon.
 
     Positions are set absolutely (not nudged) because a label snaps back to
-    its anchored_position whenever its text changes.
+    its anchored_position whenever its text changes. Call again after
+    changing key text or icons.
 
     Args:
         group: DisplayIO group from setup_display().
@@ -671,9 +816,15 @@ def apply_title_position(group, width, height, title_at_bottom):
         title_at_bottom: True to put the title bar at the bottom.
     """
     for key_index in range(12):
-        group[key_index].anchored_position = key_label_position(
-            key_index, width, height, title_at_bottom
+        key_label = group[key_index]
+        icon = group[ICON_GROUP_START + key_index]
+        anchor_point, position, icon_xy = key_cell_layout(
+            key_index, key_label.text, icon[0] != 0, width, height, title_at_bottom
         )
+        key_label.anchor_point = anchor_point
+        key_label.anchored_position = position
+        if icon_xy:
+            icon.x, icon.y = icon_xy
 
     group[12].y = title_bar_y(height, title_at_bottom)
 
@@ -762,6 +913,21 @@ def setup_display(macropad):
         )
     )
 
+    # One icon slot per key; App.switch() picks the tile, layout places it
+    sheet, palette = build_icon_sheet()
+    for _ in range(12):
+        group.append(
+            displayio.TileGrid(
+                sheet,
+                pixel_shader=palette,
+                width=1,
+                height=1,
+                tile_width=ICON_SIZE,
+                tile_height=ICON_SIZE,
+                default_tile=0,
+            )
+        )
+
     return group
 
 
@@ -787,7 +953,43 @@ def animate_label(label_obj, last_move_time, macropad, speed=5):
     return last_move_time
 
 
-def handle_neokey_buttons(debouncers, neokey_manager, macropad, wake_only=False):
+def tap_sequence(sequence, macropad):
+    """Send a macro sequence as one quick press-and-release.
+
+    Accepts the same items as MacroPad key macros: keycodes (negative to
+    release early), floats (delay), strings (typed) and [consumer codes].
+    Only the keys this sequence pressed are released, so keys held on the
+    MacroPad stay held.
+
+    Args:
+        sequence: List of macro actions.
+        macropad: MacroPad instance.
+    """
+    for item in sequence:
+        if isinstance(item, int):
+            if item >= 0:
+                macropad.keyboard.press(item)
+            else:
+                macropad.keyboard.release(-item)
+        elif isinstance(item, float):
+            time.sleep(item)
+        elif isinstance(item, str):
+            macropad.keyboard_layout.write(item)
+        elif isinstance(item, list):
+            for code in item:
+                if isinstance(code, int):
+                    macropad.consumer_control.send(code)
+                elif isinstance(code, float):
+                    time.sleep(code)
+
+    for item in sequence:
+        if isinstance(item, int) and item >= 0:
+            macropad.keyboard.release(item)
+
+
+def handle_neokey_buttons(
+    debouncers, neokey_manager, macropad, wake_only=False, sequences=None
+):
     """Process NeoKey button presses.
 
     Args:
@@ -796,34 +998,24 @@ def handle_neokey_buttons(debouncers, neokey_manager, macropad, wake_only=False)
         macropad: MacroPad instance.
         wake_only: If True, detect presses but don't send anything (the
             press is only waking the display).
+        sequences: Macro sequence for each of the 4 buttons; defaults to
+            DEFAULT_NEOKEY_SEQUENCES. Pages can override these (App.neokeys).
 
     Returns:
         True if any NeoKey button was pressed this loop.
     """
+    if sequences is None:
+        sequences = DEFAULT_NEOKEY_SEQUENCES
     any_pressed = False
     keys = neokey_manager.get_keys()
-
-    # Key mappings: ESC, Vol+, Vol-, Play/Pause
-    key_mapping = [
-        Keycode.ESCAPE,
-        ConsumerControlCode.VOLUME_INCREMENT,
-        ConsumerControlCode.VOLUME_DECREMENT,
-        ConsumerControlCode.PLAY_PAUSE,
-    ]
 
     for i in range(4):
         debouncers[i].update(keys[i])
 
         if debouncers[i].is_pressed():
             any_pressed = True
-            if wake_only:
-                continue
-            if i == 0:  # Keycode (ESC)
-                # Release only ESC so held MacroPad keys stay held
-                macropad.keyboard.press(key_mapping[i])
-                macropad.keyboard.release(key_mapping[i])
-            else:  # Consumer control codes
-                macropad.consumer_control.send(key_mapping[i])
+            if not wake_only:
+                tap_sequence(sequences[i], macropad)
 
     return any_pressed
 
@@ -1033,12 +1225,14 @@ def main():
 
     last_position = macropad.encoder
     last_encoder_switch = macropad.encoder_switch_debounced.pressed
-    app_index = 0
-    apps[app_index].switch(macropad, group)
-
     activity_time = time.time()
     last_animation_time = activity_time
     title_swapper = TitleBarSwapper(TITLE_SWAP_INTERVAL, activity_time)
+
+    app_index = 0
+    apps[app_index].switch(
+        macropad, group, title_swapper.at_bottom, neokey_manager
+    )
 
     print("Starting main loop...")
 
@@ -1054,6 +1248,7 @@ def main():
                         neokey_manager,
                         macropad,
                         wake_only=display_manager.is_asleep,
+                        sequences=apps[app_index].neokeys,
                     ):
                         activity_time = display_manager.wake_display(
                             macropad, neokey_manager
@@ -1106,7 +1301,9 @@ def main():
                 )
                 if new_index != app_index:
                     app_index = new_index
-                    apps[app_index].switch(macropad, group)
+                    apps[app_index].switch(
+                        macropad, group, title_swapper.at_bottom, neokey_manager
+                    )
                 last_position = position
                 activity_time = display_manager.wake_display(macropad, neokey_manager)
 

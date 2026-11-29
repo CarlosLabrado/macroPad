@@ -22,25 +22,25 @@ app = {  # REQUIRED dict, must be named 'app'
     "macros": [  # List of button macros...
         # COLOR    LABEL    KEY SEQUENCE
         # 1st row ----------
-        (0x00007F, "Screen", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.S]),
+        (0x00007F, "Snip", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.S], "snip"),
         (
             0x0B0073,
             "WIN",
             [Keycode.GUI],
         ),
-        (0x170068, "VFZ", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.BACKSLASH]),
+        (0x170068, "VFZ", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.BACKSLASH], "layout"),
         # 2nd row ----------
-        (0x22005C, "HDR", [Keycode.GUI, Keycode.LEFT_ALT, Keycode.B]),
-        (0x2E0051, "Audio", [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.V]),
-        (0x390045, "Vol+", [[ConsumerControlCode.VOLUME_INCREMENT]]),
+        (0x22005C, "HDR", [Keycode.GUI, Keycode.LEFT_ALT, Keycode.B], "contrast"),
+        (0x2E0051, "Audio", [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.V], "headphones"),
+        (0x390045, "", [[ConsumerControlCode.VOLUME_INCREMENT]], "volume_up"),
         # 3rd row ----------
-        (0x450039, "MainFZ", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.GRAVE_ACCENT]),
-        (0x51002E, "Mute", [[ConsumerControlCode.MUTE]]),
-        (0x5C0022, "Vol-", [[ConsumerControlCode.VOLUME_DECREMENT]]),
+        (0x450039, "Main", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.GRAVE_ACCENT], "window"),
+        (0x51002E, "", [[ConsumerControlCode.MUTE]], "mute"),
+        (0x5C0022, "", [[ConsumerControlCode.VOLUME_DECREMENT]], "volume_down"),
         # 4th row ----------
-        (0x680017, "<<", [[ConsumerControlCode.SCAN_PREVIOUS_TRACK]]),
-        (0x73000B, "Play", [[ConsumerControlCode.PLAY_PAUSE]]),
-        (0x7F0000, ">>", [[ConsumerControlCode.SCAN_NEXT_TRACK]]),
+        (0x680017, "", [[ConsumerControlCode.SCAN_PREVIOUS_TRACK]], "prev"),
+        (0x73000B, "", [[ConsumerControlCode.PLAY_PAUSE]], "play_pause"),
+        (0x7F0000, "", [[ConsumerControlCode.SCAN_NEXT_TRACK]], "next"),
         # Encoder button ---
         (0x000000, "", [Keycode.CAPS_LOCK]),
     ],

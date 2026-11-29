@@ -22,25 +22,26 @@ app = {  # REQUIRED dict, must be named 'app'
     "macros": [  # List of button macros...
         # COLOR    LABEL    KEY SEQUENCE
         # 1st row ---------- Discord
-        (0x5865F2, "DMute", [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.P]),
+        (0x5865F2, "", [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.P], "mic"),
         (
             0x5865F2,
-            "Deafen",
+            "",
             [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.SEMICOLON],
+            "deafen",
         ),
-        (0x5865F2, "Clip", [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.L]),
+        (0x5865F2, "", [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.L], "record"),
         # 2nd row ----------
-        (0x5865F2, "Overlay", [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.O]),
-        (0x003366, "Screen", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.S]),
-        (0x0066FF, "Audio", [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.V]),
+        (0x5865F2, "Ovrly", [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.O], "overlay"),
+        (0x003366, "Snip", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.S], "snip"),
+        (0x0066FF, "Audio", [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.V], "headphones"),
         # 3rd row ---------- Media
-        (0x51002E, "Mute", [[ConsumerControlCode.MUTE]]),
-        (0x5C0022, "Vol-", [[ConsumerControlCode.VOLUME_DECREMENT]]),
-        (0x390045, "Vol+", [[ConsumerControlCode.VOLUME_INCREMENT]]),
+        (0x51002E, "", [[ConsumerControlCode.MUTE]], "mute"),
+        (0x5C0022, "", [[ConsumerControlCode.VOLUME_DECREMENT]], "volume_down"),
+        (0x390045, "", [[ConsumerControlCode.VOLUME_INCREMENT]], "volume_up"),
         # 4th row ----------
-        (0x680017, "<<", [[ConsumerControlCode.SCAN_PREVIOUS_TRACK]]),
-        (0x73000B, "Play", [[ConsumerControlCode.PLAY_PAUSE]]),
-        (0x7F0000, ">>", [[ConsumerControlCode.SCAN_NEXT_TRACK]]),
+        (0x680017, "", [[ConsumerControlCode.SCAN_PREVIOUS_TRACK]], "prev"),
+        (0x73000B, "", [[ConsumerControlCode.PLAY_PAUSE]], "play_pause"),
+        (0x7F0000, "", [[ConsumerControlCode.SCAN_NEXT_TRACK]], "next"),
         # Encoder button ---
         (0x000000, "", [Keycode.CAPS_LOCK]),
     ],

@@ -108,6 +108,31 @@ class TestNeoKeyManager:
         manager.get_keys()
         assert manager.is_connected
 
+    def test_set_colors_writes_each_key(self, mp, fake_device):
+        manager = mp.NeoKeyManager(None)
+        manager.set_colors([1, 2, 3, 4])
+        device = fake_device.instances[0]
+        assert list(device.pixels) == [1, 2, 3, 4]
+        assert device.pixels.show_count == 2
+
+    def test_set_colors_skips_write_when_unchanged(self, mp, fake_device):
+        manager = mp.NeoKeyManager(None)
+        manager.set_colors([mp.NEOKEY_COLOR] * 4)  # same as boot
+        assert fake_device.instances[0].pixels.show_count == 1
+
+    def test_reconnect_restores_page_colors(self, mp, fake_device):
+        manager = mp.NeoKeyManager(None)
+        manager.set_colors([1, 2, 3, 4])
+        manager.is_connected = False
+        manager._connect()
+        assert list(fake_device.instances[-1].pixels) == [1, 2, 3, 4]
+
+    def test_app_switch_sets_neokey_colors(self, mp, macropad, screen, fake_device):
+        manager = mp.NeoKeyManager(None)
+        app = mp.App({"name": "T", "macros": [], "neokey_colors": [None, 0xFF]})
+        app.switch(macropad, screen, neokey_manager=manager)
+        assert manager.colors == [mp.NEOKEY_COLOR, 0xFF, mp.NEOKEY_COLOR, mp.NEOKEY_COLOR]
+
     def test_reconnect_keeps_current_brightness(self, mp, fake_device):
         manager = mp.NeoKeyManager(None, brightness=0.5)
         manager.set_brightness(0.0)  # asleep
@@ -161,3 +186,56 @@ class TestHandleNeoKeyButtons:
         assert _press(mp, debouncers, FakeNeoKeyManager(), macropad, 0, wake_only=True)
         assert macropad.keyboard.calls == []
         assert macropad.consumer_control.calls == []
+
+    def test_page_override_replaces_one_button(self, mp, macropad, debouncers):
+        mute = [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.P]
+        app = mp.App({"name": "T", "macros": [], "neokeys": [None, None, None, mute]})
+        neokey = FakeNeoKeyManager()
+
+        neokey.keys = [False, False, False, True]
+        mp.handle_neokey_buttons(debouncers, neokey, macropad, sequences=app.neokeys)
+        assert macropad.keyboard.calls == [
+            ("press", Keycode.LEFT_CONTROL),
+            ("press", Keycode.LEFT_SHIFT),
+            ("press", Keycode.P),
+            ("release", Keycode.LEFT_CONTROL),
+            ("release", Keycode.LEFT_SHIFT),
+            ("release", Keycode.P),
+        ]
+        assert macropad.consumer_control.calls == []  # no Play/Pause
+
+        neokey.keys = [False, True, False, False]  # untouched button
+        mp.handle_neokey_buttons(debouncers, neokey, macropad, sequences=app.neokeys)
+        assert macropad.consumer_control.calls == [
+            ("send", ConsumerControlCode.VOLUME_INCREMENT)
+        ]
+
+
+class TestAppNeoKeys:
+    def test_defaults_without_override(self, mp):
+        app = mp.App({"name": "T", "macros": []})
+        assert app.neokeys == list(mp.DEFAULT_NEOKEY_SEQUENCES)
+
+    def test_none_keeps_default(self, mp):
+        app = mp.App({"name": "T", "macros": [], "neokeys": [None, [Keycode.A]]})
+        assert app.neokeys[0] == mp.DEFAULT_NEOKEY_SEQUENCES[0]
+        assert app.neokeys[1] == [Keycode.A]
+        assert app.neokeys[2:] == list(mp.DEFAULT_NEOKEY_SEQUENCES[2:])
+
+    def test_override_does_not_leak_into_defaults(self, mp):
+        mp.App({"name": "T", "macros": [], "neokeys": [[Keycode.A]]})
+        assert mp.App({"name": "U", "macros": []}).neokeys[0] == [Keycode.ESCAPE]
+
+
+class TestTapSequence:
+    def test_typed_text_and_delay(self, mp, macropad, monkeypatch):
+        slept = []
+        monkeypatch.setattr(mp.time, "sleep", slept.append)
+        mp.tap_sequence(["gg", 0.1, Keycode.ENTER], macropad)
+        assert macropad.keyboard_layout.written == ["gg"]
+        assert slept == [0.1]
+        assert macropad.keyboard.calls[-1] == ("release", Keycode.ENTER)
+
+    def test_does_not_release_other_keys(self, mp, macropad):
+        mp.tap_sequence([Keycode.ESCAPE], macropad)
+        assert ("release_all",) not in macropad.keyboard.calls

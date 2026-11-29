@@ -154,8 +154,11 @@ class TestMacroFiles:
 
     def test_each_macro_is_well_formed(self, path):
         for i, macro in enumerate(load_macro_file(path).app["macros"]):
-            color, label, sequence = macro
             where = f"{path.name} key {i}"
+            assert len(macro) in (3, 4), f"{where}: (color, label, sequence[, icon])"
+            color, label, sequence = macro[:3]
+            if len(macro) == 4:
+                assert macro[3] is None or isinstance(macro[3], str), where
             assert isinstance(color, int) and 0 <= color <= 0xFFFFFF, where
             assert isinstance(label, str), where
             assert isinstance(sequence, list), where

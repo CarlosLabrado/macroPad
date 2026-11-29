@@ -23,7 +23,7 @@ A production-ready CircuitPython macro keyboard system for Adafruit MacroPad wit
 
 1. Install CircuitPython 8.x or 10.x on your MacroPad
    - **For CircuitPython 10.x upgrade:** See [CIRCUITPYTHON_10_UPGRADE.md](CIRCUITPYTHON_10_UPGRADE.md)
-2. Copy `code.py` to the root of your CIRCUITPY drive
+2. Copy `code.py` and `icons.py` to the root of your CIRCUITPY drive
 3. Create a `/macros` folder on CIRCUITPY
 4. Add your macro files (see below)
 
@@ -32,6 +32,7 @@ A production-ready CircuitPython macro keyboard system for Adafruit MacroPad wit
 ```
 CIRCUITPY/
 ├── code.py                 # Main program (this file)
+├── icons.py                # 9x9 key icons (optional; no icons without it)
 ├── macros/                 # Macro definitions folder
 │   ├── a_basic.py         # Example: media controls
 │   ├── b_windows.py       # Example: Windows shortcuts
@@ -64,6 +65,30 @@ app = {
     ]
 }
 ```
+
+### Icons
+
+Add an icon name from `icons.py` as an optional 4th item:
+
+```python
+(0x51002E, "Mute", [[ConsumerControlCode.MUTE]], "mute"),
+```
+
+The icon is drawn left of the label. A key with an icon fits **at most 5
+characters** of label text (7 without); the tests fail if a label would run
+into its neighbor. Unknown icon names are ignored with a warning on the
+serial console.
+
+Icons are 9x9 ASCII art in `icons.py` (`#` = lit pixel) — edit them or add
+new ones there. To see every page as the OLED will show it, with both title
+bar positions:
+
+```
+uv run python tools/preview.py
+```
+
+This writes `preview/all.png`, one PNG per page, and `preview/icons.png`
+(every icon with its name).
 
 ### Macro Sequence Format
 
@@ -134,12 +159,23 @@ Available special commands:
 
 ## NeoKey Button Mappings
 
-The 4 NeoKey buttons are hardcoded (change in `handle_neokey_buttons()` if needed):
+Defaults (`DEFAULT_NEOKEY_SEQUENCES` in `code.py`):
 
 - **Button 0**: ESC key
 - **Button 1**: Volume Up
 - **Button 2**: Volume Down
 - **Button 3**: Play/Pause
+
+A page can override any button while it's active by adding `"neokeys"` to
+its macro file: a list of up to 4 sequences, left to right, with `None`
+keeping the default. The WoW page turns Play into Discord mute:
+
+```python
+"neokeys": [None, None, None, [Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.P]],
+```
+
+NeoKey sequences use the same format as key macros, but fire as one quick
+tap on press (nothing is held).
 
 ## Brightness Control System
 

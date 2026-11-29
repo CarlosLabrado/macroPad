@@ -22,24 +22,25 @@ app = {  # REQUIRED dict, must be named 'app'
     "macros": [  # List of button macros...
         # COLOR    LABEL    KEY SEQUENCE
         # 1st row ----------
-        (0x00007F, "Screen", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.S]),
+        (0x00007F, "Snip", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.S], "snip"),
         (
             0x0B0073,
             "WIN",
             [Keycode.GUI],
         ),
-        (0x170068, "VFZ", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.BACKSLASH]),
+        (0x170068, "VFZ", [Keycode.GUI, Keycode.LEFT_SHIFT, Keycode.BACKSLASH], "layout"),
         # 2nd row ----------
         (
             0x22005C,
             "Up",
             [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.F7],
         ),
-        (0x2E0051, "Audio", [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.V]),
+        (0x2E0051, "Audio", [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.V], "headphones"),
         (
             0x390045,
-            "Vol+",
+            "",
             [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.F6],
+            "volume_up",
         ),
         # 3rd row ----------
         (
@@ -47,27 +48,31 @@ app = {  # REQUIRED dict, must be named 'app'
             "Down",
             [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.F5],
         ),
-        (0x51002E, "Mute", [[ConsumerControlCode.MUTE]]),
+        (0x51002E, "", [[ConsumerControlCode.MUTE]], "mute"),
         (
             0x51002E,
-            "Vol-",
+            "",
             [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.F4],
+            "volume_down",
         ),
         # 4th row ----------
         (
             0x51002E,
-            "<<",
+            "",
             [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.F3],
+            "prev",
         ),
         (
             0x51002E,
-            "Play",
+            "",
             [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.F2],
+            "play_pause",
         ),
         (
             0x51002E,
-            ">>",
+            "",
             [Keycode.GUI, Keycode.LEFT_CONTROL, Keycode.LEFT_SHIFT, Keycode.F1],
+            "next",
         ),
         # Encoder button ---
         (0x000000, "", [Keycode.CAPS_LOCK]),

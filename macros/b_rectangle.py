@@ -46,9 +46,9 @@ app = {  # REQUIRED dict, must be named 'app'
         (0x99FFFF, " [ ] ", [Keycode.ALT, Keycode.COMMAND, Keycode.F]),  # Mid third
         (0xCCFFFF, "  [ ]", [Keycode.ALT, Keycode.COMMAND, Keycode.G]),  # Right third
         # 4th row ----------
-        (0x680017, "<<", [[ConsumerControlCode.SCAN_PREVIOUS_TRACK]]),
-        (0x73000B, "Play", [[ConsumerControlCode.PLAY_PAUSE]]),
-        (0x7F0000, ">>", [[ConsumerControlCode.SCAN_NEXT_TRACK]]),
+        (0x680017, "", [[ConsumerControlCode.SCAN_PREVIOUS_TRACK]], "prev"),
+        (0x73000B, "", [[ConsumerControlCode.PLAY_PAUSE]], "play_pause"),
+        (0x7F0000, "", [[ConsumerControlCode.SCAN_NEXT_TRACK]], "next"),
         # Encoder button ---
         (0x000000, "", [Keycode.CAPS_LOCK]),
     ],
