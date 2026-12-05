@@ -26,18 +26,21 @@ A production-ready CircuitPython macro keyboard system for Adafruit MacroPad wit
 2. Copy `code.py` and `icons.py` to the root of your CIRCUITPY drive
 3. Create a `/macros` folder on CIRCUITPY
 4. Add your macro files (see below)
-5. Copy `boot.py` last: after the next reset the drive becomes read-only on
-   your computer (see below)
+5. Copy `boot.py` last: after the next reset the CIRCUITPY drive no longer
+   appears on your computer (see below)
 
 ## Editing Files (Edit Mode)
 
-`boot.py` decides at power-up who may write to the CIRCUITPY drive. Only one
-side can, or the filesystem can get corrupted:
+`boot.py` sets up USB at power-up. MIDI is always off and HID offers only
+keyboard, mouse and media keys: some PCs hang at power-on (no video until
+the MacroPad is unplugged) when a board shows up as a drive + MIDI +
+keyboard at once. It also decides who may write to the flash; only one side
+can, or the filesystem can get corrupted:
 
-| Boot | Computer | code.py | Crash log |
-|------|----------|---------|-----------|
-| Normal | read-only | can write | on |
-| **Encoder button held** while plugging in / resetting | can write | read-only | off |
+| Boot | CIRCUITPY drive on computer | code.py | Crash log |
+|------|-----------------------------|---------|-----------|
+| Normal | hidden | can write | on |
+| **Encoder button held** while plugging in / resetting | shown, writable | read-only | off |
 
 To change files: hold the encoder button, plug in (or press reset), release.
 Edit and save as usual, then unplug/replug or reset to go back to logging mode.
@@ -313,8 +316,7 @@ In logging mode (the normal boot, see [Editing Files](#editing-files-edit-mode))
 the system logs crashes and boot events to `/crash_log.txt` on the CIRCUITPY drive.
 
 **To diagnose crashes:**
-1. Unplug and replug the MacroPad (your computer caches the read-only drive,
-   so new log lines only show up after it remounts)
+1. Boot into edit mode (the drive is hidden in normal mode)
 2. Open `/crash_log.txt` from the CIRCUITPY drive
 3. Look for entries with "CRASH DETECTED"
 
